@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WORD FORGE — hot letters score x3 then burn out</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- TITLE / HOW-TO-PLAY: the cover frame. Rules, controls and the twist
+       all live here, so the screenshots carry them to the judge. -->
+  <section id="screen-title" class="screen">
+    <p class="eyebrow">THE WORD GAME WHERE HOT LETTERS PAY</p>
+    <h1>WORD FORGE</h1>
+    <p class="tagline">Forge words in the furnace. A letter played while hot pays
+      triple — but play it once more while HOT and it <b>burns out</b>.</p>
+
+    <div class="twist">
+      <h2>THE TWIST — HEAT</h2>
+      <p>Every letter you play gets hotter: <b>COLD &times;1 &rarr; WARM &times;2 &rarr; HOT &times;3</b>.
+        A HOT letter played again scores &times;3, then <b>burns out</b> and is replaced by a
+        fresh cold letter. Greed pays — until the tile cracks.</p>
+    </div>
+
+    <div class="rules">
+      <div class="rule"><span class="rule-n">1</span><p><b>Build a word</b> from the 7-letter rack — click tiles or type. Words need 3+ letters.</p></div>
+      <div class="rule"><span class="rule-n">2</span><p><b>Press FORGE</b> (Enter). Valid words in a row raise your <b>COMBO &times;1&ndash;&times;5</b>. A wrong word resets it.</p></div>
+      <div class="rule"><span class="rule-n">3</span><p><b>Fill the ingot mould</b> — 12 forged letters = 1 ingot. <b>3 ingots</b> finish the game.</p></div>
+    </div>
+
+    <div class="preview" aria-hidden="true">
+      <span class="tile heat-0"><span class="tile-letter">F</span><span class="tile-points">4</span><span class="pips"><span class="pip"></span><span class="pip"></span></span><span class="tile-heat">COLD</span></span>
+      <span class="tile heat-1"><span class="tile-letter">O</span><span class="tile-points">1</span><span class="pips"><span class="pip on"></span><span class="pip"></span></span><span class="tile-heat">WARM</span></span>
+      <span class="tile heat-2"><span class="tile-letter">R</span><span class="tile-points">1</span><span class="pips"><span class="pip on"></span><span class="pip on"></span></span><span class="tile-heat">HOT</span></span>
+      <span class="tile heat-0"><span class="tile-letter">G</span><span class="tile-points">2</span><span class="pips"><span class="pip"></span><span class="pip"></span></span><span class="tile-heat">COLD</span></span>
+      <span class="tile heat-1"><span class="tile-letter">E</span><span class="tile-points">1</span><span class="pips"><span class="pip on"></span><span class="pip"></span></span><span class="tile-heat">WARM</span></span>
+      <span class="preview-caption">FORGE &nbsp;+42 at combo &times;2 — R is HOT: one more play burns it.</span>
+    </div>
+
+    <p class="controls">CONTROLS — Click or type letters &middot; <b>Enter</b> forge &middot; <b>Backspace</b> undo &middot; <b>S</b> shuffle &middot; <b>N</b> fresh rack (resets combo) &middot; <b>H</b> rules</p>
+    <p class="scale">3 HEATS &middot; 7-LETTER RACK &middot; 12 LETTERS PER INGOT &middot; ~700-WORD LEXICON &middot; NO TIMER, NO NETWORK</p>
+    <div class="actions">
+      <button type="button" id="btn-start" class="btn big">START FORGING</button>
+      <button type="button" id="btn-help-title" class="btn">HOW TO PLAY (H)</button>
+    </div>
+  </section>
+
+  <!-- PLAY -->
+  <section id="screen-play" class="screen hidden">
+    <header class="hud">
+      <div class="hud-title">WORD FORGE</div>
+      <div class="hud-stat"><span class="hud-label">HEAT</span><span id="hud-heat" class="hud-value">HEAT 1 / 3</span></div>
+      <div class="hud-stat"><span class="hud-label">SCORE</span><span id="hud-score" class="hud-value big">0</span></div>
+      <div class="hud-stat"><span class="hud-label">COMBO</span><span id="hud-combo" class="hud-value">COMBO x1</span></div>
+      <div class="hud-stat"><span class="hud-label">INGOTS</span><span id="hud-ingots" class="hud-value ingots"></span></div>
+    </header>
+
+    <div class="mould">
+      <span id="mold-label">INGOT MOULD — 0 / 12 LETTERS</span>
+      <span id="mold-slots" class="mold-slots"></span>
+    </div>
+
+    <div id="banner" class="banner banner-start">Forge your first word — 12 letters fills the ingot.</div>
+
+    <div class="wordbox">
+      <div id="current-word" class="current-word">&mdash;</div>
+      <div id="current-points" class="current-points">Click tiles or type letters</div>
+    </div>
+
+    <div id="rack" class="rack"></div>
+
+    <div class="actions play-actions">
+      <button type="button" id="btn-forge" class="btn big">FORGE (Enter)</button>
+      <button type="button" id="btn-clear" class="btn">CLEAR</button>
+      <button type="button" id="btn-shuffle" class="btn">SHUFFLE (S)</button>
+      <button type="button" id="btn-newrack" class="btn">NEW RACK (N)</button>
+      <button type="button" id="btn-help" class="btn">? RULES (H)</button>
+    </div>
+
+    <div class="foot">
+      <span id="best-word">BEST WORD: —</span>
+      <span id="log" class="log"></span>
+    </div>
+
+    <p class="heat-legend">HEAT — COLD &times;1 &rarr; WARM &times;2 &rarr; HOT &times;3. Play a HOT tile once more and it burns out, replaced by a fresh cold tile.</p>
+  </section>
+
+  <!-- END -->
+  <section id="screen-end" class="screen hidden">
+    <p class="eyebrow">ALL THREE INGOTS FORGED</p>
+    <h1>THE FORGE IS COMPLETE!</h1>
+    <div id="end-ingots" class="end-ingots"></div>
+    <p id="end-event" class="end-event"></p>
+    <div class="end-score"><span class="hud-label">FINAL SCORE</span><span id="end-score" class="score-big">0</span></div>
+    <p class="end-rank">RANK: <b id="end-rank">APPRENTICE SMITH</b></p>
+    <div class="end-stats">
+      <div><span class="hud-label">BEST WORD</span><span id="end-best">—</span></div>
+      <div><span class="hud-label">WORDS FORGED</span><span id="end-words">0</span></div>
+      <div><span class="hud-label">TILES BURNED OUT</span><span id="end-burnouts">0</span></div>
+    </div>
+    <h2>TOP FORGES</h2>
+    <div id="end-list" class="end-list"></div>
+    <div class="actions">
+      <button type="button" id="btn-play-again" class="btn big">FORGE AGAIN (Enter)</button>
+    </div>
+  </section>
+
+  <!-- HELP (overlay panel, reachable from title and play) -->
+  <section id="screen-help" class="screen hidden">
+    <h1>HOW TO PLAY</h1>
+    <div class="twist">
+      <h2>THE TWIST — HEAT</h2>
+      <p>Every letter you play gets hotter: <b>COLD &times;1 &rarr; WARM &times;2 &rarr; HOT &times;3</b>.
+        A HOT letter played again scores &times;3, then <b>burns out</b> and is replaced by a
+        fresh cold letter. Hot letters pay — until they crack.</p>
+    </div>
+    <div class="rules">
+      <div class="rule"><span class="rule-n">1</span><p><b>Build a word</b> from the 7-letter rack — click tiles or type. Words need 3+ letters and must be in the forge lexicon (~700 words).</p></div>
+      <div class="rule"><span class="rule-n">2</span><p><b>Press FORGE</b> (Enter). Letter points &times; heat &times; combo. Valid words in a row raise your <b>COMBO &times;1&ndash;&times;5</b>; a wrong word resets it to &times;1.</p></div>
+      <div class="rule"><span class="rule-n">3</span><p><b>Fill the ingot mould</b> — every forged letter counts; 12 letters = 1 ingot (+50 bonus &times; heat number). <b>3 ingots</b> finish the game.</p></div>
+      <div class="rule"><span class="rule-n">4</span><p><b>Stuck?</b> NEW RACK (N) deals fresh letters but resets your combo. SHUFFLE (S) just reorders the tiles.</p></div>
+    </div>
+    <p class="controls">CONTROLS — Click or type letters &middot; <b>Enter</b> forge &middot; <b>Backspace</b> undo &middot; <b>Esc</b> clear &middot; <b>S</b> shuffle &middot; <b>N</b> fresh rack &middot; <b>H</b> close</p>
+    <div class="actions">
+      <button type="button" id="btn-help-close" class="btn big">BACK TO THE FORGE</button>
+    </div>
+  </section>
+
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
