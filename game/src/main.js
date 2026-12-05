@@ -1,156 +1,103 @@
-// Wires WORD FORGE together: input (mouse + keyboard), screens, and the
-// forge state. The game is turn-based: click tiles or type letters to build
-// a word, Enter forges it. No timer, no network, nothing leaves the page.
-import { newGame, submitWord, newRack, shuffleRack } from './forge.js';
-import { makeRng } from './random.js';
-import {
-  renderPlay, renderEnd, showScreen,
-  SCREEN_TITLE, SCREEN_PLAY, SCREEN_END, SCREEN_HELP,
-} from './render.js';
-import { stageShot } from './shots.js';
+// main.js — the wiring: which campaign is on the table, which clicks and
+// keys move it, and when the hall gets redrawn. All rules live in heats.js
+// and campaign.js; this file only carries the player's hands to them.
 
-let state = null;
-let current = { word: '', indexes: [] };
-let screenBeforeHelp = SCREEN_TITLE;
-let screenNow = SCREEN_TITLE;
+import { Campaign } from './campaign.js';
+import { render } from './render.js';
+import { stageScene } from './shots.js';
 
-function params() {
-  return new URLSearchParams(window.location.search);
+const app = document.getElementById('app');
+const params = new URLSearchParams(location.search);
+const shotName = params.get('shot');
+const seedParam = Number(params.get('seed'));
+
+let campaign;
+if (shotName) {
+  campaign = stageScene(shotName, Number.isInteger(seedParam) && seedParam > 0 ? seedParam : 7);
+} else {
+  const seed = Number.isInteger(seedParam) && seedParam > 0
+    ? seedParam
+    : (Date.now() % 900000) + 1;
+  campaign = new Campaign(seed);
 }
 
-/** Rebuild the current word from its tile indexes. */
-function refreshCurrent() {
-  current.word = current.indexes.map((i) => state.rack[i].ch).join('');
-}
-
-/** Redraw the play screen. */
 function draw() {
-  refreshCurrent();
-  renderPlay(state, current);
+  render(app, campaign);
 }
 
-/** Forge the word on the table, then redraw (or show the end screen). */
-function forge() {
-  if (current.indexes.length < 3 || state.over) return;
-  const result = submitWord(state, current.word, [...current.indexes]);
-  current = { word: '', indexes: [] };
-  if (result.gameOver) {
-    renderEnd(state);
-    const endEvent = document.getElementById('end-event');
-    if (endEvent) endEvent.textContent = state.event.text;
-    showScreen(SCREEN_END);
-    screenNow = SCREEN_END;
-  } else {
-    draw();
-  }
-}
-
-/** Add a rack tile to the word being built. */
-function pickTile(index) {
-  if (screenNow !== SCREEN_PLAY || state.over) return;
-  const at = current.indexes.indexOf(index);
-  if (at !== -1) current.indexes.splice(at, 1);
-  else current.indexes.push(index);
+function doForge() {
+  const heat = campaign.heat;
+  if (!heat) return;
+  heat.forge();
   draw();
 }
 
-/** Type a letter: use the first free tile carrying it. */
-function typeLetter(ch) {
-  if (screenNow !== SCREEN_PLAY || state.over) return;
-  for (let i = 0; i < state.rack.length; i += 1) {
-    if (state.rack[i].ch === ch && !current.indexes.includes(i)) {
-      current.indexes.push(i);
-      draw();
+app.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-action]');
+  if (!el) return;
+  const action = el.dataset.action;
+  const heat = campaign.heat;
+  switch (action) {
+    case 'to-board':
+      campaign.screen = 'board';
+      break;
+    case 'begin':
+      campaign.beginCommission();
+      break;
+    case 'tile':
+      if (heat) heat.toggleTile(Number(el.dataset.tile));
+      break;
+    case 'forge':
+      doForge();
+      return; // doForge already drew
+    case 'clear':
+      if (heat) heat.clearWord();
+      break;
+    case 'shuffle':
+      if (heat) heat.shuffleRack();
+      break;
+    case 'newrack':
+      if (heat) heat.newRack();
+      break;
+    case 'bank':
+      campaign.bankCommission();
+      break;
+    case 'to-reckoning':
+      campaign.screen = 'reckoning';
+      break;
+    case 'again':
+      campaign = new Campaign((Date.now() % 900000) + 1);
+      campaign.screen = 'board';
+      break;
+    default:
       return;
-    }
   }
-}
-
-function startGame() {
-  const seed = Math.floor(Math.random() * 100000);
-  state = newGame(makeRng(seed), seed);
-  current = { word: '', indexes: [] };
   draw();
-  showScreen(SCREEN_PLAY);
-  screenNow = SCREEN_PLAY;
-}
-
-function openHelp() {
-  screenBeforeHelp = screenNow;
-  showScreen(SCREEN_HELP);
-  screenNow = SCREEN_HELP;
-}
-
-function closeHelp() {
-  showScreen(screenBeforeHelp);
-  screenNow = screenBeforeHelp;
-}
-
-function wire(id, fn) {
-  const node = document.getElementById(id);
-  if (node) node.addEventListener('click', fn);
-}
-
-wire('btn-start', startGame);
-wire('btn-play-again', startGame);
-wire('btn-forge', forge);
-wire('btn-clear', () => { current = { word: '', indexes: [] }; draw(); });
-wire('btn-shuffle', () => { shuffleRack(state); draw(); });
-wire('btn-newrack', () => { newRack(state); current = { word: '', indexes: [] }; draw(); });
-wire('btn-help', openHelp);
-wire('btn-help-close', closeHelp);
-wire('btn-help-title', openHelp);
-
-document.getElementById('rack').addEventListener('click', (event) => {
-  const button = event.target.closest('[data-index]');
-  if (button) pickTile(Number(button.dataset.index));
 });
 
 document.addEventListener('keydown', (event) => {
-  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  if (campaign.screen !== 'play' || !campaign.heat) return;
+  const heat = campaign.heat;
   const key = event.key;
-  if (screenNow === SCREEN_HELP) {
-    if (key === 'Escape' || key === 'h' || key === 'H' || key === '?') closeHelp();
+  if (key === 'Enter') {
+    event.preventDefault();
+    if (heat.finished) campaign.bankCommission();
+    else heat.forge();
+  } else if (key === 'Backspace') {
+    event.preventDefault();
+    heat.backspace();
+  } else if (key === 'Escape') {
+    heat.clearWord();
+  } else if (key === 's' || key === 'S') {
+    heat.shuffleRack();
+  } else if (key === 'n' || key === 'N') {
+    heat.newRack();
+  } else if (/^[a-zA-Z]$/.test(key)) {
+    heat.typeLetter(key.toUpperCase());
+  } else {
     return;
   }
-  if (screenNow === SCREEN_TITLE) {
-    if (key === 'Enter' || key === ' ') startGame();
-    if (key === 'h' || key === 'H' || key === '?') openHelp();
-    return;
-  }
-  if (screenNow === SCREEN_END) {
-    if (key === 'Enter' || key === ' ') startGame();
-    return;
-  }
-  if (/^[a-zA-Z]$/.test(key)) typeLetter(key.toLowerCase());
-  else if (key === 'Enter') forge();
-  else if (key === 'Backspace') { current.indexes.pop(); draw(); }
-  else if (key === 'Escape') { current = { word: '', indexes: [] }; draw(); }
-  else if (key === 's' || key === 'S') { shuffleRack(state); draw(); }
-  else if (key === 'n' || key === 'N') { newRack(state); current = { word: '', indexes: [] }; draw(); }
-  else if (key === 'h' || key === 'H' || key === '?') openHelp();
+  draw();
 });
 
-// Boot: a ?shot= scene stages a deterministic frame for screenshots;
-// otherwise a fresh game waits on the title screen.
-const shot = params().get('shot');
-const seedParam = Number(params().get('seed') ?? '7');
-if (shot) {
-  const staged = stageShot(shot, Number.isInteger(seedParam) ? seedParam : 7);
-  state = staged.state;
-  current = staged.current;
-  if (staged.screen === SCREEN_END) {
-    renderEnd(state);
-    const endEvent = document.getElementById('end-event');
-    if (endEvent) endEvent.textContent = state.event.text;
-  } else if (staged.screen === SCREEN_PLAY) {
-    draw();
-  }
-  showScreen(staged.screen);
-  screenNow = staged.screen;
-} else {
-  const seed = Math.floor(Math.random() * 100000);
-  state = newGame(makeRng(seed), seed);
-  showScreen(SCREEN_TITLE);
-  screenNow = SCREEN_TITLE;
-}
+draw();

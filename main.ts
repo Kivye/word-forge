@@ -1,49 +1,79 @@
-// WORD FORGE hand-in (Node 22, standard library only): the game is this
-// directory's game/ folder, plain static files a desktop browser loads
-// offline (game/index.html and its ES modules, no library and no network
-// request). This program copies game/ and screenshots/ from beside this
-// file to /output and writes /output/dossier.json, the summary the judge
-// reads, with the vendored make.fun library.
+// WORD FORGE — Guild Commissions: the hand-in.
 //
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-//
-// The program only writes inside /output (or MAKEFUN_OUTPUT_DIR). It never
-// deletes its own output directory: in the grader sandbox that directory is
-// read-only for the entry, and removing it fails the run.
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+// Run by the grader with the entry as its working directory. It lays the
+// playable game and the screenshots into the output directory (the
+// grader's /output, or $MAKEFUN_OUTPUT_DIR when run at a desk) and writes
+// dossier.json there with the platform's own dossier builder.
+// The output directory itself is never deleted or emptied: the grader
+// mounts it, and a hand-in that wipes its own stage loses everything.
+
+import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const home = fileURLToPath(new URL('.', import.meta.url));
+const stage = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+// The caps the scorer enforces, mirrored so a refusal can be read at the
+// desk instead of guessed at after the grade.
+const CAPS: DossierCaps = {
+  text_max_bytes: 163_840,
+  screenshots: { max: 4, max_bytes: 262_144 },
+  game_max_files: 993,
+  game_max_bytes: 50_331_648,
+  game_path_max_bytes: 1_000,
+};
+
+mkdirSync(stage, { recursive: true });
+cpSync(join(home, 'game'), join(stage, 'game'), { recursive: true });
+mkdirSync(join(stage, 'screenshots'), { recursive: true });
+if (existsSync(join(home, 'screenshots'))) {
+  cpSync(join(home, 'screenshots'), join(stage, 'screenshots'), { recursive: true });
 }
 
-// The scorer's own caps: only text_max_bytes shapes the bytes; the others
-// refuse an entry the scorer would refuse (more than 4 screenshots or one
-// over 256 KiB; more than 993 files in game/ or 48 MiB of game files, in
-// all, or a path under game/ over 1000 bytes).
-const caps: DossierCaps = {
-  text_max_bytes: 163840,
-  screenshots: { max: 4, max_bytes: 262144 },
-  game_max_files: 993,
-  game_max_bytes: 50331648,
-  game_path_max_bytes: 1000,
-};
+// Every way the dossier builder would refuse this tree, spelled out one
+// per line, so a failed local run says exactly what to fix.
+function refusals(dir: string, caps: DossierCaps): string[] {
+  const found: string[] = [];
+  let gameFiles = 0;
+  let gameBytes = 0;
+  const walk = (at: string): void => {
+    for (const name of readdirSync(at)) {
+      const path = join(at, name);
+      const rel = relative(dir, path);
+      if (rel.length > caps.game_path_max_bytes) {
+        found.push(`${rel}: path over ${caps.game_path_max_bytes} bytes`);
+      }
+      const st = statSync(path);
+      if (st.isDirectory()) { walk(path); continue; }
+      if (!rel.startsWith('game/')) continue;
+      gameFiles += 1;
+      gameBytes += st.size;
+    }
+  };
+  walk(dir);
+  if (gameFiles > caps.game_max_files) found.push(`game/: ${gameFiles} files over the ${caps.game_max_files} cap`);
+  if (gameBytes > caps.game_max_bytes) found.push(`game/: ${gameBytes} bytes over the ${caps.game_max_bytes} cap`);
+  const shotsDir = join(dir, 'screenshots');
+  if (existsSync(shotsDir)) {
+    const shots = readdirSync(shotsDir).filter((n) => !n.startsWith('.'));
+    if (shots.length > caps.screenshots.max) found.push(`screenshots/: ${shots.length} over the ${caps.screenshots.max} cap`);
+    for (const name of shots) {
+      const size = statSync(join(shotsDir, name)).size;
+      if (size > caps.screenshots.max_bytes) found.push(`screenshots/${name}: ${size} bytes over ${caps.screenshots.max_bytes}`);
+    }
+  }
+  return found;
+}
+
 try {
-  writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
+  writeFileSync(join(stage, 'dossier.json'), buildDossier(stage, CAPS));
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
-  // buildDossier stops at its first refusal; the grader keeps a run's output
-  // from you, so a local run (above) is where you read this before you submit.
-  console.error(`main.ts: no dossier.json written: ${err.message}`);
+  const lines = refusals(stage, CAPS);
+  console.error(`main.ts: no dossier.json written — buildDossier refuses this entry (${lines.length} reason(s)):`);
+  for (const line of lines) console.error(`  - ${line}`);
+  console.error(`(buildDossier stopped at the first it met: ${err.message})`);
   process.exitCode = 1;
 }

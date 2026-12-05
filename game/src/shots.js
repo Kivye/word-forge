@@ -1,97 +1,133 @@
-// Screenshot scenes behind ?shot=start|play|burnout|end. Each scene plays the
-// real rules forward from a fresh game with a fixed seed, steered by a simple
-// autopilot (forge the longest word the rack can spell), so every frame is
-// what a short game really looks like and the same seed always gives the
-// same frame. No mock data: the rack, the heats, the score and the banners
-// all come out of forge.js.
-import { newGame, submitWord, newRack, pickTiles } from './forge.js';
-import { wordsFromRack } from './words.js';
-import { rackLetters as rackChars } from './letters.js';
-import { makeRng } from './random.js';
-import { SCREEN_TITLE, SCREEN_PLAY, SCREEN_END } from './render.js';
+// shots.js — the staged scenes behind the screenshots. Each scene drives
+// the REAL campaign state machine with a greedy forge-bot, so what the
+// camera sees is a game that was actually played, never a mock-up.
+// Scenes: cover (the title), play (mid-commission, a word half-laid),
+// burn (the moment after a tile burned out), end (the reckoning).
 
-const SHOT_SEED = 7;
+import { Campaign } from './campaign.js';
+import { spellable } from './lexicon.js';
+import { LETTER_VALUES } from './tiles.js';
+import { HEAT_MULT } from './heats.js';
 
-/** Longest word the rack can spell, or null when the rack is dead. */
-function bestWord(state) {
-  const words = wordsFromRack(rackChars(state.rack));
-  return words.length > 0 ? words[0] : null;
-}
-
-/** Forge the longest word, dealing a fresh rack when the rack is dead. */
-function autopilotForge(state, guard) {
-  for (let tries = 0; tries < 20; tries += 1) {
-    const word = bestWord(state);
-    if (word !== null) return submitWord(state, word);
-    newRack(state);
-  }
-  return { ok: false, reason: 'no word after fresh racks' };
-}
-
-/** A 3-letter word on the rack with a doubled letter (EEL, SEE, TOO ...),
- * so three forges of it burn its tiles out at 9 of 12 ingot letters. */
-function doubledWord(state) {
-  const words = wordsFromRack(rackChars(state.rack)).filter((w) => w.length === 3);
-  for (const w of words) {
-    const seen = new Set();
-    for (const ch of w) {
-      if (seen.has(ch)) return w;
-      seen.add(ch);
+// What a word would pay if laid right now: each letter rides the hottest
+// free tile that carries it.
+function gainOf(heat, word) {
+  const used = new Set();
+  let gain = 0;
+  for (const ch of word) {
+    let best = null;
+    for (const tile of heat.rack) {
+      if (tile.letter !== ch || used.has(tile.id)) continue;
+      if (!best || tile.heat > best.heat) best = tile;
     }
+    if (!best) return -1;
+    used.add(best.id);
+    gain += LETTER_VALUES[ch] * HEAT_MULT[best.heat];
   }
-  return null;
+  return gain;
 }
 
-/**
- * Set the game to the named scene and return the screen to draw plus the
- * word currently being built (empty unless the scene stages one).
- */
-export function stageShot(name, seed = SHOT_SEED) {
-  const rng = makeRng(seed);
-  const state = newGame(rng, seed);
-  const empty = { word: '', indexes: [] };
+// Lay a word's tiles on the blocks, hottest first per letter.
+function layWord(heat, word) {
+  heat.clearWord();
+  const used = new Set();
+  for (const ch of word) {
+    let best = null;
+    for (const tile of heat.rack) {
+      if (tile.letter !== ch || used.has(tile.id)) continue;
+      if (!best || tile.heat > best.heat) best = tile;
+    }
+    if (!best) { heat.clearWord(); return false; }
+    used.add(best.id);
+    heat.toggleTile(best.id);
+  }
+  return true;
+}
 
-  if (name !== 'play' && name !== 'burnout' && name !== 'end') {
-    return { state, screen: SCREEN_TITLE, current: empty };
+// One greedy strike: the best-paying spellable word, forged for real.
+function botForge(heat) {
+  const letters = heat.rack.map((t) => t.letter);
+  const candidates = spellable(letters);
+  let bestWord = null;
+  let bestGain = -1;
+  for (const word of candidates) {
+    const gain = gainOf(heat, word) + word.length; // length fills the mould
+    if (gain > bestGain) { bestGain = gain; bestWord = word; }
+  }
+  if (!bestWord) { heat.newRack(); return null; }
+  layWord(heat, bestWord);
+  return heat.forge();
+}
+
+function botCommission(campaign, onForge) {
+  campaign.beginCommission();
+  let guard = 0;
+  while (!campaign.heat.finished && guard < 60) {
+    const result = botForge(campaign.heat);
+    guard++;
+    if (onForge && onForge(result, campaign)) return true;
+  }
+  return false;
+}
+
+export function stageScene(name, seed) {
+  const campaign = new Campaign(seed);
+
+  if (name === 'cover') {
+    campaign.screen = 'title';
+    return campaign;
   }
 
-  if (name === 'end') {
-    // Play the whole game: forge until all three ingots are done.
-    for (let step = 0; step < 500 && !state.over; step += 1) autopilotForge(state);
-    return { state, screen: SCREEN_END, current: empty };
+  if (name === 'play') {
+    botCommission(campaign);
+    campaign.bankCommission();
+    campaign.beginCommission(); // Captain Ilya, one warm tile waiting
+    botForge(campaign.heat);
+    // Leave a word half-laid on the blocks for the camera.
+    const letters = campaign.heat.rack.map((t) => t.letter);
+    const candidates = spellable(letters).filter((w) => w.length >= 4);
+    if (candidates.length) {
+      const target = candidates[0];
+      layWord(campaign.heat, target.slice(0, Math.min(4, target.length - 1)));
+    }
+    campaign.screen = 'play';
+    return campaign;
   }
 
-  if (name === 'burnout') {
-    // Forge one doubled-letter word three times: the doubled tiles heat to
-    // max on the second forge and burn out on the third, well before the
-    // ingot fills (9 of 12 letters).
-    for (let tries = 0; tries < 20; tries += 1) {
-      const word = doubledWord(state);
-      if (word !== null) {
-        submitWord(state, word);
-        submitWord(state, word);
-        const result = submitWord(state, word);
-        if (result.burned > 0) return { state, screen: SCREEN_PLAY, current: empty };
+  if (name === 'burn') {
+    // Play until some strike burns a tile out mid-commission, then freeze
+    // on the banner. A mould-filling burn is kept as a fallback snapshot
+    // (rebuilt fresh, since the live state has already moved past it).
+    let fallback = null;
+    for (let c = 0; c < 3; c++) {
+      const froze = botCommission(campaign, (result, camp) => {
+        if (!result || !result.ok || result.burnedLetters.length === 0) return false;
+        if (!result.mouldDone) return true;
+        if (!fallback) fallback = { commission: c, seed };
+        return false;
+      });
+      if (froze) { campaign.screen = 'play'; return campaign; }
+      campaign.bankCommission();
+      if (campaign.screen === 'reckoning') break;
+    }
+    if (fallback) {
+      const replay = new Campaign(fallback.seed);
+      for (let c = 0; c <= fallback.commission; c++) {
+        const froze = botCommission(replay, (result) =>
+          Boolean(result && result.ok && result.burnedLetters.length > 0));
+        if (froze) { replay.screen = 'play'; return replay; }
+        replay.bankCommission();
       }
-      newRack(state);
     }
-    // Fallback (should not happen with this lexicon): a plain mid-game frame.
-    autopilotForge(state);
-    autopilotForge(state);
-    return { state, screen: SCREEN_PLAY, current: empty };
+    campaign.screen = 'play';
+    return campaign;
   }
 
-  // play: forge until the mould is about half full, then stage a word
-  // half-built, so the frame shows a live decision, not a settled board.
-  for (let step = 0; step < 20 && state.ingotLetters < 6; step += 1) {
-    if (!autopilotForge(state).ok) break;
-    if (state.over) break;
+  // 'end': the whole sitting, played out by the bot.
+  for (let c = 0; c < 3; c++) {
+    botCommission(campaign);
+    campaign.bankCommission();
   }
-  const next = bestWord(state);
-  if (next !== null && !state.over) {
-    const part = next.slice(0, 3);
-    const indexes = pickTiles(state, part);
-    if (indexes !== null) return { state, screen: SCREEN_PLAY, current: { word: part, indexes } };
-  }
-  return { state, screen: SCREEN_PLAY, current: empty };
+  campaign.screen = 'reckoning';
+  return campaign;
 }

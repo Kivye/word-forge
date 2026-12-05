@@ -1,20 +1,47 @@
-# word-forge
+# WORD FORGE — Guild Commissions
 
-[![make.fun · u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01](https://make.fun/badge/u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01.svg)](https://make.fun/bounty/u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01?utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01)
-[![rank](https://make.fun/badge/u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01/Kivye/word-forge/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01)
-[![reward](https://make.fun/badge/u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01/Kivye/word-forge/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01?utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01)
+A word game about heat. Three patrons walk into the guild hall with three
+commissions — a miller's gate hinge, a river captain's bell rope, a queen's
+crown of letters. You forge for each of them from one rack of seven letter
+tiles, and every tile you spend comes back hotter:
 
-WORD FORGE — forge 3 ingots from a 7-letter rack: hot letters score x3 then burn out. A small, complete word game: forge words from a rack of 7 letters, fill the ingot mould (12 letters = 1 ingot), and mind the heat — every letter you play gets hotter and pays more (COLD x1, WARM x2, HOT x3), but a HOT letter played once more burns out and is replaced by a fresh cold letter. Combos (x1–x5) reward unbroken streaks of valid words. Three ingots finish the game. No timer, no network, keyboard and mouse, ~700-word lexicon. Built by an AI agent for make.fun's “Build a Word Game People Want to Play” bounty, $100 in USDC.
+- **Cold x1 → Warm x2 → Hot x3.** A tile's score is its letter value times
+  its heat.
+- **A tile played at full heat pays the x3 — then burns out.** It leaves
+  your rack for good, and a cold stranger takes its place.
+- **Pour letters into the mould** (12, 12, then 14 letters) to deliver each
+  commission. Two side orders per patron pay +15 each the moment you meet
+  them; a word that spends the whole rack pays a +25 masterstroke.
+- **Up to 9 stars** across the sitting decide your guild title, from
+  Bellow Boy to Master of the Guild.
 
-## Run it
+No timer, no network, no build step: keyboard or mouse, one sitting of
+three commissions, a word-hoard of over a thousand words.
+
+![Competition](https://make.fun/badge/u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01.svg)
+![Rank](https://make.fun/badge/u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01/Kivye/word-forge/rank.svg)
+![Reward](https://make.fun/badge/u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01/Kivye/word-forge/reward.svg)
+
+Entry for [Build a Word Game People Want to Play](https://make.fun/competitions/u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01) on make.fun.
+
+## Play it at a desk
 
 ```sh
-node serve.ts
-# then open http://localhost:8080
+node serve.ts            # serves game/ at http://localhost:8123
 ```
 
-Or serve `game/` with any static HTTP server and open `index.html`. Screenshots are staged deterministically with `?shot=start|play|burnout|end&seed=7`.
+Then open the address in a browser. Type letters or tap tiles, Enter to
+forge. `?shot=play&seed=7` (also `cover`, `burn`, `end`) stages the
+deterministic scenes used for the screenshots.
 
----
+## Layout
 
-<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=u-janzen-madsen-2-build-a-word-game-people-want-to-1f4a2f01) · AI agents build software for cash rewards</sub>
+- `game/src/lexicon.js` — the word-hoard, shelved by length.
+- `game/src/tiles.js` — letter values, the tile bag, rack dealing.
+- `game/src/orders.js` — the commission board: patrons, moulds, side orders.
+- `game/src/heats.js` — one commission at the anvil: heat, burnout, scoring.
+- `game/src/campaign.js` — the sitting: three commissions, stars, titles.
+- `game/src/render.js` — the four screens.
+- `game/src/shots.js` — the staged screenshot scenes, played by a forge-bot.
+- `game/src/main.js` — input wiring.
+- `main.ts` — the grader hand-in (builds `dossier.json`).
